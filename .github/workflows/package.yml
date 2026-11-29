@@ -1,7 +1,7 @@
 name: package
 
-# Builds, tests and verifies the tool package on every supported OS/architecture. Nothing is published here.
-# Also reusable by the release workflow so a release is exactly what CI verified.
+# Pull requests use one current image per OS; other runs build, test and verify on every supported OS/architecture.
+# Also reusable by the release workflow so a release is exactly what CI verified. Nothing is published here.
 on:
   push:
     branches: [main]
@@ -17,12 +17,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  package:
-    name: package (${{ matrix.os }})
+  unit:
+    name: unit (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","windows-11-arm","ubuntu-latest","ubuntu-24.04-arm","macos-15-intel","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -32,12 +32,18 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Release metadata is consistent
-        shell: pwsh
-        run: scripts/check-release.ps1
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: microsoft
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Build
         run: dotnet build CodeShield.slnx -c Release
       - name: Core unit tests
@@ -50,12 +56,124 @@ jobs:
       - name: TypeScript worker tests
         working-directory: worker
         run: npm test
-      - name: Build TypeScript worker (used by the integration tests from the source tree)
+      - name: Kotlin worker tests and jar
+        working-directory: kotlin-worker
+        shell: pwsh
+        run: if ($IsWindows) { ./gradlew.bat build --no-daemon } else { sh ./gradlew build --no-daemon }
+
+  integration:
+    name: integration (${{ matrix.os }}, shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","windows-11-arm","ubuntu-latest","ubuntu-24.04-arm","macos-15-intel","macos-latest"]') }}
+        shard: [0, 1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: microsoft
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Download detekt-cli 1.23.8 for the Kotlin tests (CI only; users install their own)
+        shell: pwsh
+        run: scripts/fetch-detekt.ps1 -Version 1.23.8 -Destination $env:RUNNER_TEMP -ExportToGitHubEnv
+      - name: Build integration test dependencies
+        run: dotnet build tests/CodeShield.IntegrationTests -c Release
+      - name: Install TypeScript worker dependencies
+        working-directory: worker
+        run: npm ci
+      - name: Build TypeScript worker
         working-directory: worker
         run: npm run build
-      - name: Integration tests (real MCP server over stdio, fixture Git repositories)
-        run: dotnet test tests/CodeShield.IntegrationTests -c Release --no-build
-      - name: Pack, install into a temporary tool path and run the 3 installed-package tests (tool and notices)
+      - name: Build Kotlin worker
+        working-directory: kotlin-worker
+        shell: pwsh
+        run: if ($IsWindows) { ./gradlew.bat jar --no-daemon } else { sh ./gradlew jar --no-daemon }
+      - name: Run integration test shard
+        shell: pwsh
+        run: scripts/integration-test-shards.ps1 -Mode Run -ShardIndex ${{ matrix.shard }} -ShardCount 3 -RunnerOs '${{ matrix.os }}' -ResultsDirectory artifacts/integration-shards
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: IntegrationShard-${{ matrix.os }}-${{ matrix.shard }}
+          path: artifacts/integration-shards/
+          if-no-files-found: warn
+          retention-days: 7
+
+  integration-coverage:
+    name: integration coverage
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: IntegrationShard-*
+          path: ${{ runner.temp }}/integration-shards
+          merge-multiple: false
+      - name: Verify every integration test ran exactly once per OS
+        shell: pwsh
+        env:
+          EXPECTED_OS_JSON: ${{ github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","windows-11-arm","ubuntu-latest","ubuntu-24.04-arm","macos-15-intel","macos-latest"]' }}
+        run: scripts/integration-test-shards.ps1 -Mode Verify -ShardCount 3 -ExpectedOs ($env:EXPECTED_OS_JSON | ConvertFrom-Json) -ResultsDirectory "$env:RUNNER_TEMP/integration-shards"
+
+  package:
+    name: package (${{ matrix.os }})
+    needs: [unit, integration-coverage, detekt-compatibility]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","windows-11-arm","ubuntu-latest","ubuntu-24.04-arm","macos-15-intel","macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: microsoft
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Download detekt-cli 1.23.8 for the installed Kotlin test
+        shell: pwsh
+        run: scripts/fetch-detekt.ps1 -Version 1.23.8 -Destination $env:RUNNER_TEMP -ExportToGitHubEnv
+      - name: Release metadata is consistent
+        shell: pwsh
+        run: scripts/check-release.ps1
+      - name: Pack, install into a temporary tool path and run the 4 installed-package tests (tool and notices)
         shell: pwsh
         run: scripts/verify-install.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -64,3 +182,31 @@ jobs:
           path: artifacts/feed/CodeShield.Tool.*.nupkg
           if-no-files-found: error
           retention-days: 14
+
+  # The worker is compiled against the oldest supported detekt-cli; this keeps every 1.23.x release, not only the newest, working.
+  detekt-compatibility:
+    name: Kotlin against detekt-cli 1.23.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: microsoft
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Download detekt-cli 1.23.0
+        shell: pwsh
+        run: scripts/fetch-detekt.ps1 -Version 1.23.0 -Destination $env:RUNNER_TEMP -ExportToGitHubEnv
+      - name: Kotlin worker tests against detekt-cli 1.23.0
+        working-directory: kotlin-worker
+        run: sh ./gradlew build --no-daemon -PdetektVersion=1.23.0
+      - name: Build
+        run: dotnet build CodeShield.slnx -c Release
+      - name: Kotlin integration tests against detekt-cli 1.23.0
+        run: dotnet test tests/CodeShield.IntegrationTests -c Release --no-build --filter "FullyQualifiedName~Kotlin"
