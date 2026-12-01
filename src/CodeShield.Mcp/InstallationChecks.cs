@@ -10,7 +10,7 @@ internal sealed record Check(string Name, bool Passed, string Detail);
 /// <summary>Verifies the installed payload and prerequisites using the same locations the evaluator resolves at runtime.</summary>
 internal static class InstallationChecks
 {
-    private const string KotlinOnly = "Only Kotlin analysis needs it; C# and TypeScript analysis do not.";
+    private const string KotlinOnly = "Only Kotlin analysis needs it; C#, TypeScript and Rust analysis do not.";
 
     private static readonly string[] WorkerDependencies = ["eslint", "typescript", "typescript-eslint"];
     private static readonly string[] PackagedAssets = ["release-manifest.json", "schemas", "agent-instructions"];
@@ -29,6 +29,7 @@ internal static class InstallationChecks
             await JavaAsync(kotlin, cancellationToken).ConfigureAwait(false),
             Detekt(kotlin),
             await KotlinWorkerAsync(kotlin, cancellationToken).ConfigureAwait(false),
+            await RustWorkerAsync(cancellationToken).ConfigureAwait(false),
         ];
     }
 
@@ -103,6 +104,14 @@ internal static class InstallationChecks
         location.Detekt.IsUsable
             ? new Check("detekt-cli", true, $"{location.Detekt.Version} ({location.Detekt.Source})")
             : new Check("detekt-cli", false, $"{location.Detekt.Problem} {KotlinOnly}");
+
+    private static async Task<Check> RustWorkerAsync(CancellationToken cancellationToken)
+    {
+        var (versions, failure) = await new CodeShield.Rust.RustAnalyzer().VersionAsync(cancellationToken).ConfigureAwait(false);
+        return versions is null
+            ? new Check("Rust helper and toolchain", false, $"{failure!.Message} Only Rust analysis needs Rust/Cargo and Clippy.")
+            : new Check("Rust helper and toolchain", true, string.Join(", ", versions.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key} {pair.Value}")));
+    }
 
     /// <summary>Runs the worker's version handshake when its prerequisites are present, so a broken class path is caught here.</summary>
     private static async Task<Check> KotlinWorkerAsync(KotlinLocation location, CancellationToken cancellationToken)

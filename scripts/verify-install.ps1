@@ -3,9 +3,12 @@
 # feed, and runs every installed-package test from an unrelated working directory. Global tools, client profiles and any
 # pre-existing artifacts are left alone; only paths created by this invocation are removed. The packed .nupkg is copied to
 # artifacts/feed for the CI artifact upload.
+param([string] $PackagePath, [switch] $HostOnlyDevelopment)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$expectedInstalledTests = 4
+$expectedInstalledTests = 5
+$packageId = if ($HostOnlyDevelopment) { 'CodeShield.Tool.HostOnly' } else { 'CodeShield.Tool' }
 
 function Invoke-Native([string] $What, [scriptblock] $Command) {
     $previous = $ErrorActionPreference
@@ -31,8 +34,13 @@ $savedInstalled = $env:CODESHIELD_INSTALLED_EXE
 
 try {
     New-Item -ItemType Directory $localFeed, $toolPath, $packages | Out-Null
-    Invoke-Native 'dotnet pack' { dotnet pack (Join-Path $root 'src/CodeShield.Mcp') -c Release -o $localFeed } | Out-Null
-    $package = Join-Path $localFeed "CodeShield.Tool.$version.nupkg"
+    if ($PackagePath) {
+        Copy-Item (Resolve-Path $PackagePath) $localFeed
+    } else {
+        $payloadMode = if ($HostOnlyDevelopment) { 'HostOnly' } else { 'Universal' }
+        Invoke-Native 'dotnet pack' { dotnet pack (Join-Path $root 'src/CodeShield.Mcp') -c Release -o $localFeed "-p:RustWorkerPayloadMode=$payloadMode" } | Out-Null
+    }
+    $package = Join-Path $localFeed "$packageId.$version.nupkg"
     if (-not (Test-Path $package)) { throw "Pack did not produce $package." }
 
     $config = "<?xml version=`"1.0`" encoding=`"utf-8`"?><configuration><packageSources><clear /><add key=`"local`" value=`"$localFeed`" /></packageSources></configuration>"
@@ -40,7 +48,7 @@ try {
 
     # Tool restore uses only the local feed and a private package cache, so no NuGet.org or cached package can be selected.
     $env:NUGET_PACKAGES = $packages
-    Invoke-Native 'dotnet tool install' { dotnet tool install CodeShield.Tool --version $version --tool-path $toolPath --configfile $sources } | Out-Null
+    Invoke-Native 'dotnet tool install' { dotnet tool install $packageId --version $version --tool-path $toolPath --configfile $sources } | Out-Null
     $env:NUGET_PACKAGES = $savedPackages
 
     $exe = Join-Path $toolPath 'codeshield.exe'

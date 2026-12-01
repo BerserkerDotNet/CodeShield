@@ -6,7 +6,7 @@ $root = Split-Path -Parent $PSScriptRoot
 # src\CodeShield.Mcp, the same pipeline that produces the .NET tool package.
 $out = Join-Path $root 'artifacts\codeshield'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
-dotnet publish (Join-Path $root 'src\CodeShield.Mcp') -c Release -o $out
+dotnet publish (Join-Path $root 'src\CodeShield.Mcp') -c Release -o $out -p:RustWorkerPayloadMode=HostOnly
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 Write-Host "Installed build: $out"

@@ -30,7 +30,7 @@ Each item is resolved as follows:
 
 When the JVM is older than 17 it fails to load the worker class (`UnsupportedClassVersionError`). The adapter reports `MISSING_ANALYZER`: "The Kotlin worker needs a Java runtime (JDK or JRE) 17 or newer; '<java>' is older. Set CODESHIELD_JAVA or JAVA_HOME."
 
-When Java or a compatible detekt-cli cannot be found, the adapter does not start the worker. It reports Kotlin analysis as `MISSING_ANALYZER`; C# and TypeScript analysis are unaffected.
+When Java or a compatible detekt-cli cannot be found, the adapter does not start the worker. It reports Kotlin analysis as `MISSING_ANALYZER`; C#, TypeScript and Rust analysis are unaffected.
 
 ## Requests
 
