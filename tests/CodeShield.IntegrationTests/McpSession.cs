@@ -28,12 +28,17 @@ public sealed class McpSession : IAsyncDisposable
 
     /// <summary>Starts an installed executable (for example the global tool) from an unrelated working directory.</summary>
     public static Task<McpSession> StartInstalledAsync(string executable, string workingDirectory, params string[] arguments) =>
+        StartInstalledAsync(executable, workingDirectory, null, arguments);
+
+    public static Task<McpSession> StartInstalledAsync(string executable, string workingDirectory,
+        IReadOnlyDictionary<string, string>? environment, params string[] arguments) =>
         ConnectAsync(new StdioClientTransport(new StdioClientTransportOptions
         {
             Name = "codeshield",
             Command = executable,
             Arguments = arguments,
             WorkingDirectory = workingDirectory,
+            EnvironmentVariables = environment?.ToDictionary(pair => pair.Key, pair => (string?)pair.Value),
         }));
 
     private static async Task<McpSession> ConnectAsync(StdioClientTransport transport) =>
@@ -65,11 +70,16 @@ internal static class ServerLocator
 {
     public static string ServerDll()
     {
+#if DEBUG
+        const string configuration = "Debug";
+#else
+        const string configuration = "Release";
+#endif
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            var bin = Path.Combine(directory.FullName, "src", "CodeShield.Mcp", "bin");
-            var found = Directory.Exists(bin) ? Directory.GetFiles(bin, "codeshield.dll", SearchOption.AllDirectories).FirstOrDefault() : null;
-            if (found is not null)
+            var found = Path.Combine(directory.FullName, "src", "CodeShield.Mcp", "bin", configuration,
+                new DirectoryInfo(AppContext.BaseDirectory).Name, "codeshield.dll");
+            if (File.Exists(found))
             {
                 return found;
             }

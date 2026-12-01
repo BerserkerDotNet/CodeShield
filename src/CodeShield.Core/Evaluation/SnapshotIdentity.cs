@@ -34,7 +34,8 @@ public static class SnapshotIdentity
     public static bool IsStale(string root, IEnumerable<InputRecord> inputs)
     {
         var inventory = SnapshotInventory.Build(inputs);
-        return inventory.Conflicts.Count > 0 || inventory.Entries.Any(input => !MatchesDisk(FullPath(root, input), input.Sha256));
+        return inventory.Conflicts.Count > 0 || inventory.Entries.Any(input =>
+            input.Scope != InputScopes.Derived && !MatchesDisk(FullPath(root, input), input.Sha256));
     }
 
     private static string FullPath(string root, InputRecord input) => input.Scope == InputScopes.Repository

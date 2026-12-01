@@ -8,6 +8,7 @@ public sealed record CorrectnessRule(string Language, string AnalyzerId, string 
         Languages.CSharp => $"correctness.csharp.{AnalyzerId.ToLowerInvariant()}",
         Languages.TypeScript => $"correctness.typescript.{AnalyzerId[(AnalyzerId.LastIndexOf('/') + 1)..]}",
         Languages.Kotlin => $"correctness.kotlin.{KebabCase(AnalyzerId)}",
+        Languages.Rust => $"correctness.rust.{AnalyzerId["clippy::".Length..].Replace('_', '-')}",
         _ => throw new InvalidOperationException($"No correctness evaluator ID convention for language '{Language}'."),
     };
 
@@ -35,6 +36,18 @@ public static class CorrectnessCatalog
 {
     public static IReadOnlyList<CorrectnessRule> All { get; } =
     [
+        new(Languages.Rust, "clippy::almost_swapped", "Assignments that accidentally overwrite a value instead of swapping"),
+        new(Languages.Rust, "clippy::await_holding_lock", "Holding a synchronous lock across an await"),
+        new(Languages.Rust, "clippy::await_holding_refcell_ref", "Holding a RefCell borrow across an await"),
+        new(Languages.Rust, "clippy::cast_slice_different_sizes", "Casting slice pointers between differently sized element types"),
+        new(Languages.Rust, "clippy::invalid_regex", "Invalid regular expressions"),
+        new(Languages.Rust, "clippy::iter_next_loop", "Looping over Iterator::next rather than the iterator"),
+        new(Languages.Rust, "clippy::never_loop", "Loops that never iterate"),
+        new(Languages.Rust, "clippy::out_of_bounds_indexing", "Statically out-of-bounds indexing"),
+        new(Languages.Rust, "clippy::readonly_write_lock", "Taking a write lock for read-only access"),
+        new(Languages.Rust, "clippy::size_of_in_element_count", "Byte sizes used where an element count is expected"),
+        new(Languages.Rust, "clippy::suspicious_open_options", "Ambiguous truncation behavior when creating files"),
+        new(Languages.Rust, "clippy::unused_io_amount", "Ignoring partial reads or writes"),
         new(Languages.CSharp, "CA2000", "Undisposed resources"),
         new(Languages.CSharp, "CA2011", "Recursive property setters"),
         new(Languages.CSharp, "CA2012", "Incorrect ValueTask use"),

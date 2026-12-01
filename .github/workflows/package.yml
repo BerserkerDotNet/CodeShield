@@ -17,6 +17,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  rust-helper:
+    name: Rust helper (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: ./.github/actions/rust-toolchain
+      - name: Test native helper
+        run: cargo test --manifest-path rust-worker/Cargo.toml --locked
+      - name: Lint native helper
+        run: cargo clippy --manifest-path rust-worker/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Stage native helper with redistribution notices
+        run: node scripts/build-rust.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RustHelper-${{ matrix.os }}
+          path: rust-worker/bin/
+          if-no-files-found: error
+          retention-days: 7
+
   unit:
     name: unit (${{ matrix.os }})
     strategy:
@@ -94,6 +123,9 @@ jobs:
         run: scripts/fetch-detekt.ps1 -Version 1.23.8 -Destination $env:RUNNER_TEMP -ExportToGitHubEnv
       - name: Build integration test dependencies
         run: dotnet build tests/CodeShield.IntegrationTests -c Release
+      - uses: ./.github/actions/rust-toolchain
+      - name: Build Rust helper
+        run: cargo build --manifest-path rust-worker/Cargo.toml --locked
       - name: Install TypeScript worker dependencies
         working-directory: worker
         run: npm ci
@@ -139,9 +171,42 @@ jobs:
           EXPECTED_OS_JSON: ${{ github.event_name == 'pull_request' && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","windows-11-arm","ubuntu-latest","ubuntu-24.04-arm","macos-15-intel","macos-latest"]' }}
         run: scripts/integration-test-shards.ps1 -Mode Verify -ShardCount 3 -ExpectedOs ($env:EXPECTED_OS_JSON | ConvertFrom-Json) -ResultsDirectory "$env:RUNNER_TEMP/integration-shards"
 
+  assemble-package:
+    name: Assemble universal tool package
+    needs: [unit, integration-coverage, detekt-compatibility, rust-helper, rust-compatibility]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: microsoft
+          java-version: 17
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: RustHelper-*
+          path: rust-worker/bin
+          merge-multiple: true
+      - name: Pack all six helpers into one tool package
+        run: dotnet pack src/CodeShield.Mcp -c Release -o artifacts/feed -p:RustWorkerPayloadMode=Universal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: CodeShield.Tool-universal
+          path: artifacts/feed/CodeShield.Tool.*.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
   package:
-    name: package (${{ matrix.os }})
-    needs: [unit, integration-coverage, detekt-compatibility]
+    name: installed universal package (${{ matrix.os }})
+    needs: assemble-package
     strategy:
       fail-fast: false
       matrix:
@@ -173,15 +238,32 @@ jobs:
       - name: Release metadata is consistent
         shell: pwsh
         run: scripts/check-release.ps1
-      - name: Pack, install into a temporary tool path and run the 4 installed-package tests (tool and notices)
-        shell: pwsh
-        run: scripts/verify-install.ps1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/rust-toolchain
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: CodeShield.Tool-${{ matrix.os }}
-          path: artifacts/feed/CodeShield.Tool.*.nupkg
-          if-no-files-found: error
-          retention-days: 14
+          name: CodeShield.Tool-universal
+          path: artifacts/universal
+      - name: Install the aggregated package and run all five installed-package tests
+        shell: pwsh
+        run: scripts/verify-install.ps1 -PackagePath (Get-ChildItem artifacts/universal -Filter '*.nupkg').FullName
+
+  rust-compatibility:
+    name: Rust against minimum supported toolchain
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: ./.github/actions/rust-toolchain
+      - run: cargo build --manifest-path rust-worker/Cargo.toml --locked
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          version: '1.85.0'
+      - run: dotnet test tests/CodeShield.IntegrationTests -c Release --filter FullyQualifiedName~.Rust
 
   # The worker is compiled against the oldest supported detekt-cli; this keeps every 1.23.x release, not only the newest, working.
   detekt-compatibility:

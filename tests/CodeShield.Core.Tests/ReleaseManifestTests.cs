@@ -65,6 +65,9 @@ public sealed class ReleaseManifestTests
         detekt = "detekt-cli 1.23.x, installed by the user (not bundled); the version and its Kotlin compiler are reported per run in analyzerVersions",
         detektOptions = "config built by the Kotlin worker: only the selected rules active with the options above, no type resolution; repository detekt configuration and baselines are ignored",
         kotlinWorker = "CodeShield Kotlin worker: Kotlin PSI from detekt-cli for measurement; Gradle settings and build scripts are read statically and never executed",
+        rustWorker = "CodeShield native Rust helper 0.1.0, protocol 1; syn 2 and ra-ap-rustc_lexer pinned in Cargo.lock; exact parser and toolchain versions reported per run",
+        clippy = "user-installed Rust/Clippy 1.85+; CI checks minimum 1.85.0 and producer/current stable 1.100.1",
+        clippyOptions = "default features, configured platform, all targets, locked snapshot resolution; only selected checks are force-warned with evaluator-owned Clippy configuration",
     };
 
     private static object Runtimes() => new
@@ -73,6 +76,8 @@ public sealed class ReleaseManifestTests
         nodeMinimum = "22",
         javaMinimum = "17",
         detektCli = "1.23.x",
+        rustMinimum = "1.85.0 with matching Clippy; project targets and native build prerequisites must already be installed",
+        rustHelperProducer = "1.100.1; Windows/Linux/macOS x64 and ARM64 native helpers only",
         git = "required on PATH",
     };
 

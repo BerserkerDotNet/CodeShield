@@ -35,7 +35,7 @@ public abstract class ContextRuleBase : IRule
     /// <summary>Finds the baseline counterpart of a current context, or null for a new context.</summary>
     protected static ContextFacts? BaselineOf(RuleInput input, ContextFacts context)
     {
-        var baselineId = ContextIds.ToBaseline(context.ContextId, input.Map);
+        var baselineId = ContextIds.ToBaseline(context, input.Map);
         return baselineId is null ? null : input.Baseline.FindContext(baselineId);
     }
 
@@ -59,6 +59,14 @@ public abstract class ContextRuleBase : IRule
 
 public static class ContextIds
 {
+    public static string? ToBaseline(ContextFacts context, ChangeMap map)
+    {
+        var id = ToBaseline(context.ContextId, map);
+        return id is null || context.GraphContextId is not { } graph
+            ? id
+            : id.Replace($"|{graph}:", $"|{ToBaseline(graph, map) ?? graph}:", StringComparison.Ordinal);
+    }
+
     /// <summary>Maps "path|framework" or a plain path through Git's rename map; null when the path is new.</summary>
     public static string? ToBaseline(string contextId, ChangeMap map)
     {

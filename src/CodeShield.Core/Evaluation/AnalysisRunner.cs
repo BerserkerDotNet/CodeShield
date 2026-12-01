@@ -10,7 +10,13 @@ public sealed record AnalysisJob(
     IReadOnlyList<string> Files,
     IReadOnlyList<string> Focus,
     IReadOnlyList<string> ChangedConfig,
-    bool IsBaseline);
+    bool IsBaseline)
+{
+    public IReadOnlyList<string> SnapshotFiles { get; init; } = [];
+
+    public string? ScratchRoot { get; init; }
+    public string? WorkspaceRoot { get; init; }
+}
 
 public static class AnalysisRunner
 {
@@ -31,7 +37,12 @@ public static class AnalysisRunner
 
     private static async Task<LanguageAnalysis> RunJobAsync(AnalysisJob job, CancellationToken cancellationToken)
     {
-        var request = new AnalysisRequest(job.Root, job.Files, job.Focus, job.ChangedConfig, job.IsBaseline);
+        var request = new AnalysisRequest(job.Root, job.Files, job.Focus, job.ChangedConfig, job.IsBaseline)
+        {
+            SnapshotFiles = job.SnapshotFiles,
+            ScratchRoot = job.ScratchRoot,
+            WorkspaceRoot = job.WorkspaceRoot,
+        };
         try
         {
             return await job.Analyzer.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
