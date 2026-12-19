@@ -35,7 +35,7 @@ internal static class ContextEdges
     }
 
     /// <summary>Maps a current graph context id to the id it had in the baseline; tsconfig paths follow renames.</summary>
-    public static string BaselineId(ChangeMap map, string graphKey) => map.BaselinePathOf(graphKey) ?? graphKey;
+    public static string BaselineId(ChangeMap map, string graphKey) => ContextIds.ToBaseline(graphKey, map) ?? graphKey;
 
     /// <summary>Every baseline edge rewritten to current paths, across all contexts.</summary>
     public static HashSet<(string From, string To)> BaselineAll(RuleInput input, bool runtimeImports) =>

@@ -21,6 +21,10 @@ public sealed class ScopeDiscovery(IGitClient git, SupportedFiles supported)
 
         var baselinePaths = await git.ListBaselinePathsAsync(root, commit, ct).ConfigureAwait(false);
         var currentPaths = await git.ListCurrentPathsAsync(root, ct).ConfigureAwait(false);
+        var excluded = currentPaths.Concat(baselinePaths).Where(path => supported.IsBuildOutput(root, path)).ToHashSet(StringComparer.Ordinal);
+        baselinePaths = baselinePaths.Where(path => !excluded.Contains(path)).ToList();
+        currentPaths = currentPaths.Where(path => !excluded.Contains(path)).ToList();
+        changes.RemoveAll(change => excluded.Contains(change.Path) && (change.OldPath is null || excluded.Contains(change.OldPath)));
         var inputPaths = string.Join('\n', currentPaths.Where(supported.IsRelevant).Order(StringComparer.Ordinal));
         return new ChangeScope(root, commit, new ChangeMap(changes, baselinePaths), baselinePaths, currentPaths, inputPaths);
     }

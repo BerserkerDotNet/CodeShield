@@ -84,6 +84,30 @@ public sealed class PureLogicTests
         new(scope, path, Hashing.Sha256Hex(content));
 
     [Fact]
+    public void DerivedInputsAreComparedWithoutWeakeningPhysicalStalenessChecks()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "codeshield-derived-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "data.txt"), "before");
+            var physical = new InputRecord(InputScopes.Repository, "data.txt", Hashing.Sha256Hex(File.ReadAllBytes(Path.Combine(root, "data.txt"))));
+            var derived = new InputRecord(InputScopes.Derived, "rust:current:Cargo.lock", "first");
+            Assert.False(SnapshotIdentity.IsStale(root, [physical, derived]));
+            Assert.True(SnapshotIdentity.IsStale(root, [physical, derived, derived with { Sha256 = "second" }]));
+            Assert.NotEqual(SnapshotIdentity.Compute([physical, derived]), SnapshotIdentity.Compute([physical, derived with { Sha256 = "second" }]));
+            File.WriteAllText(Path.Combine(root, "data.txt"), "after");
+            Assert.True(SnapshotIdentity.IsStale(root, [physical, derived]));
+            File.Delete(Path.Combine(root, "data.txt"));
+            Assert.True(SnapshotIdentity.IsStale(root, [physical, derived]));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void SnapshotIdentityMatchesGoldenSingleEntry()
     {
         var id = SnapshotIdentity.Compute([Entry("repository", "a.ts", 0x78, 0x0a)]);

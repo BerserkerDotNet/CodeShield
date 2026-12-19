@@ -23,6 +23,9 @@ public sealed class SupportedFiles(IEnumerable<ILanguageAnalyzer> analyzers)
 
     public bool IsRelevant(string path) => IsSource(path) || IsConfiguration(path);
 
+    public bool IsBuildOutput(string root, string path) =>
+        _analyzers.OfType<IBuildOutputClassifier>().Any(classifier => classifier.IsBuildOutput(root, path));
+
     public string? LanguageOf(string path) =>
         _analyzers.FirstOrDefault(analyzer => analyzer.IsSource(path))?.Language;
 }

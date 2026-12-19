@@ -33,3 +33,17 @@ is the user's own.
 The source repository contains the Gradle wrapper (`kotlin-worker/gradlew`, `gradlew.bat` and
 `gradle/wrapper/gradle-wrapper.jar`; Apache-2.0, Gradle Inc.). It is used only to build the worker jar and is not part of the
 distributed tool.
+
+## Rust helper (native)
+
+`rust-worker/bin/<rid>/codeshield-rust-worker` (with `.exe` on Windows) statically links the crates selected by
+`rust-worker/Cargo.lock`, including syn, proc-macro2, quote, serde, serde_json, sha2, toml, ra-ap-rustc_lexer and anyhow,
+and their transitive libraries. The producer copies their original license/copyright notices into
+`rust-worker/bin/<rid>/licenses/<crate>-<version>/`. Rust standard-library attribution and license texts are
+under that directory's `rust/` subdirectory. Packaging fails if required notices are missing.
+
+The helper is CodeShield code; the Rust compiler, Cargo, Clippy and rustup are **not** distributed.
+
+The published `ra-ap-rustc_lexer` 0.100.0 archive declares `MIT / Apache-2.0`
+for the Rust Project's lexer but omits license files. It is redistributed under its
+Apache-2.0 option, with the full license and explicit attribution in its notice directory.

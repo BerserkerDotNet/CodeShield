@@ -29,6 +29,9 @@ public abstract class WorkerLanguageAnalyzer(ICorrectnessSelection correctness) 
             focusFiles = request.FocusFiles,
             changedConfigFiles = request.ChangedConfigFiles,
             isBaseline = request.IsBaseline,
+            snapshotFiles = request.SnapshotFiles,
+            scratchRoot = request.ScratchRoot,
+            workspaceRoot = request.WorkspaceRoot,
             correctnessRules = correctness.ForLanguage(Language)
                 .Select(rule => new { analyzerId = rule.AnalyzerId, evaluatorId = rule.EvaluatorId, options = JsonDocument.Parse(rule.OptionsJson).RootElement.Clone() }),
         };

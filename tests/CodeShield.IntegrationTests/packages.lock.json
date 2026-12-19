@@ -211,6 +211,30 @@
         "dependencies": {
           "xunit.extensibility.core": "[2.9.3]"
         }
+      },
+      "codeshield.abstractions": {
+        "type": "Project"
+      },
+      "codeshield.correctness": {
+        "type": "Project",
+        "dependencies": {
+          "CodeShield.Abstractions": "[1.0.0, )"
+        }
+      },
+      "codeshield.rust": {
+        "type": "Project",
+        "dependencies": {
+          "CodeShield.Abstractions": "[1.0.0, )",
+          "CodeShield.Correctness": "[1.0.0, )",
+          "CodeShield.Workers": "[1.0.0, )"
+        }
+      },
+      "codeshield.workers": {
+        "type": "Project",
+        "dependencies": {
+          "CodeShield.Abstractions": "[1.0.0, )",
+          "CodeShield.Correctness": "[1.0.0, )"
+        }
       }
     }
   }

@@ -11,8 +11,8 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>codeshield</ToolCommandName>
     <PackageId>CodeShield.Tool</PackageId>
-    <Description>Deterministic code-quality evaluator for AI coding agents, exposed as a local MCP server for C#, TypeScript and Kotlin changes.</Description>
-    <PackageTags>mcp;code-quality;roslyn;typescript;kotlin;detekt;agents</PackageTags>
+    <Description>Deterministic code-quality evaluator for AI coding agents, exposed as a local MCP server for C#, TypeScript, Kotlin and Rust changes.</Description>
+    <PackageTags>mcp;code-quality;roslyn;typescript;kotlin;detekt;rust;clippy;agents</PackageTags>
     <Authors>BerserkerDotNet</Authors>
     <Copyright>Copyright (c) 2026 BerserkerDotNet</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -24,6 +24,8 @@
     <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
     <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\'))</RepoRoot>
     <PayloadDirectory>$(RepoRoot)artifacts\payload\</PayloadDirectory>
+    <RustWorkerPayloadMode Condition="'$(RustWorkerPayloadMode)' == ''">Universal</RustWorkerPayloadMode>
+    <PackageId Condition="'$(RustWorkerPayloadMode)' == 'HostOnly'">CodeShield.Tool.HostOnly</PackageId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -41,6 +43,7 @@
     <ProjectReference Include="..\CodeShield.TypeScript\CodeShield.TypeScript.csproj" />
     <ProjectReference Include="..\CodeShield.CSharp\CodeShield.CSharp.csproj" />
     <ProjectReference Include="..\CodeShield.Kotlin\CodeShield.Kotlin.csproj" />
+    <ProjectReference Include="..\CodeShield.Rust\CodeShield.Rust.csproj" />
   </ItemGroup>
 
   <!--
@@ -49,6 +52,12 @@
     Gradle wrapper (a JDK 17+ is a producer prerequisite, like npm), and adds the schemas, release manifest and agent guidance next
     to the host. npm and Gradle run only here; they never run on a user's machine. Any failure fails publish and pack.
   -->
+  <Target Name="PrepareRustPayload" BeforeTargets="PreparePayload">
+    <Error Condition="'$(RustWorkerPayloadMode)' != 'Universal' and '$(RustWorkerPayloadMode)' != 'HostOnly'" Text="RustWorkerPayloadMode must be Universal or HostOnly (development only)." />
+    <Exec Condition="'$(RustWorkerPayloadMode)' == 'HostOnly'" Command="node &quot;$(RepoRoot)scripts\build-rust.mjs&quot;" WorkingDirectory="$(RepoRoot)" />
+    <Exec Condition="'$(RustWorkerPayloadMode)' == 'Universal'" Command="node &quot;$(RepoRoot)scripts\build-rust.mjs&quot; --verify-universal" WorkingDirectory="$(RepoRoot)" />
+  </Target>
+
   <Target Name="PreparePayload" BeforeTargets="ComputeResolvedFilesToPublishList">
     <PropertyGroup>
       <WorkerSource>$(RepoRoot)worker\</WorkerSource>
@@ -78,6 +87,8 @@
       <PayloadWorker Include="$(WorkerStage)**\*" Exclude="$(WorkerStage)node_modules\.bin\**" />
       <PayloadSchemas Include="$(RepoRoot)docs\schemas\**\*" />
       <PayloadGuidance Include="$(RepoRoot)docs\agent-instructions\**\*" />
+      <PayloadRust Include="$(RepoRoot)rust-worker\bin\**\*" />
+      <ResolvedFileToPublish Include="@(PayloadRust)" RelativePath="rust-worker\bin\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
       <ResolvedFileToPublish Include="@(PayloadWorker)" RelativePath="worker\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
       <ResolvedFileToPublish Include="$(KotlinWorkerJar)" RelativePath="kotlin-worker\dist\codeshield-kotlin-worker.jar" CopyToPublishDirectory="PreserveNewest" />
       <ResolvedFileToPublish Include="@(PayloadSchemas)" RelativePath="schemas\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />

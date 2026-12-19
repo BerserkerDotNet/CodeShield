@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodeShield.Mcp\CodeShield.Mcp.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\CodeShield.Rust\CodeShield.Rust.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -12,6 +12,12 @@ public interface ISourceClassifier
     bool IsConfiguration(string repoRelativePath);
 }
 
+/// <summary>Identifies compiler output directories from snapshot-local markers, not directory names alone.</summary>
+public interface IBuildOutputClassifier
+{
+    bool IsBuildOutput(string snapshotRoot, string repoRelativePath);
+}
+
 /// <summary>Produces the exact-token streams used for duplication detection.</summary>
 public interface ITokenizer
 {

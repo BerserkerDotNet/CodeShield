@@ -42,7 +42,7 @@ public sealed class JobPlanner(SupportedFiles supported)
             .OfType<string>().Where(path => analyzer.IsSource(path) && fileSet.Contains(path)).ToList();
         var config = scope.Map.Changes.Select(change => PathIn(change, isBaseline))
             .OfType<string>().Where(path => analyzer.IsConfiguration(path) && fileSet.Contains(path)).ToList();
-        return new AnalysisJob(analyzer, root, files, focus, config, isBaseline);
+        return new AnalysisJob(analyzer, root, files, focus, config, isBaseline) { SnapshotFiles = paths, WorkspaceRoot = scope.Root };
     }
 
     private static string? PathIn(FileChange change, bool isBaseline) => isBaseline

@@ -54,4 +54,7 @@ public sealed record ContextFacts(
     IReadOnlyList<ClassFact> Classes,
     IReadOnlyList<TypeFact> Types,
     IReadOnlyList<DiagnosticFact> Diagnostics,
-    IReadOnlyList<Reason> Failures);
+    IReadOnlyList<Reason> Failures)
+{
+    public string? GraphContextId { get; init; }
+}

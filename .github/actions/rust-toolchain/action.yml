@@ -1,0 +1,19 @@
+name: Rust toolchain for CI
+description: Install an explicit native Rust toolchain on disposable CI runners
+inputs:
+  version:
+    description: Rust toolchain version
+    default: '1.100.1'
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        RUST_VERSION: ${{ inputs.version }}
+      run: |
+        $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+        $platform = if ($IsWindows) { 'pc-windows-msvc' } elseif ($IsMacOS) { 'apple-darwin' } else { 'unknown-linux-gnu' }
+        $toolchain = "$env:RUST_VERSION-$arch-$platform"
+        rustup toolchain install $toolchain --profile minimal --component clippy --component rustfmt
+        if ($LASTEXITCODE -ne 0) { throw 'CI Rust toolchain installation failed' }
+        "RUSTUP_TOOLCHAIN=$toolchain" >> $env:GITHUB_ENV

@@ -1,6 +1,6 @@
 # CodeShield
 
-A deterministic code-quality evaluator for AI coding agents, exposed as a local MCP server (stdio). It scores the changes in a Git working tree against a baseline commit. C# is analyzed with Roslyn and TypeScript with a bundled Node worker. Kotlin, for Android, Kotlin Multiplatform and JVM backend Gradle builds, is analyzed with a bundled JVM worker on top of your installed detekt-cli. No LLM is involved. The full contract is in [`docs/specification.md`](docs/specification.md).
+A deterministic code-quality evaluator for AI coding agents, exposed as a local MCP server (stdio). It scores Git changes against a baseline commit. C# uses Roslyn, TypeScript a bundled Node worker, and Kotlin a bundled JVM worker with your detekt-cli. Rust uses a bundled native CodeShield helper and your Cargo/rustc/Clippy toolchain. No LLM is involved. The full contract is in [`docs/specification.md`](docs/specification.md).
 
 Tools: `evaluate_quality` (contract version `"1"`, pass threshold 90) and `get_rule_details` (details are held in memory only, so they expire when the server restarts).
 
@@ -9,12 +9,12 @@ Tools: `evaluate_quality` (contract version `"1"`, pass threshold 90) and `get_r
 1. **Install the tool.** It needs the .NET 10 SDK and Git. TypeScript also needs Node.js 22.13+ (22.x line) or 24+. Kotlin also needs Java 17+ and detekt-cli 1.23.x (see [Requirements](#requirements)). `CodeShield.Tool` is **not yet published** to NuGet, so install it from a local pack for now:
 
    ```powershell
-   dotnet pack src/CodeShield.Mcp -c Release -o artifacts/feed
-   dotnet tool install --global CodeShield.Tool --add-source artifacts/feed
+   dotnet pack src/CodeShield.Mcp -c Release -o artifacts/feed -p:RustWorkerPayloadMode=HostOnly
+   dotnet tool install --global CodeShield.Tool.HostOnly --add-source artifacts/feed
    codeshield doctor
    ```
 
-   Once the package is published, this becomes `dotnet tool install --global CodeShield.Tool`.
+   This explicitly named development package contains the local host helper. The universal release package remains `CodeShield.Tool`; CI aggregates all six native helpers before packing it. Once published, install that with `dotnet tool install --global CodeShield.Tool`.
 
 2. **Install the plugin** in your agent. The plugin registers the MCP server and adds the `quality-check` skill; your own MCP and instruction files are never edited.
 
@@ -34,7 +34,8 @@ Run `codeshield doctor` first when something is off. It checks:
 - the packaged analyzers;
 - the TypeScript worker and its locked dependencies;
 - Git and the Node.js version;
-- Java, detekt-cli and the Kotlin worker.
+- Java, detekt-cli and the Kotlin worker;
+- the native Rust helper, its protocol/parser/architecture, and installed Rust/Cargo/Clippy.
 
 A missing runtime only affects its own language: without Node.js only TypeScript is `incomplete`, and without Java or detekt-cli only Kotlin is. C# analysis never restores packages: run `dotnet restore` in the analysed repository first, otherwise affected checks are `incomplete`.
 
@@ -45,10 +46,11 @@ To run the host:
 - .NET runtime 10 and Git on `PATH`.
 - For TypeScript analysis: Node.js 22.13+ (22.x line) or 24+. The ESLint engine ranges exclude 22.0-22.12 and 23.
 - For Kotlin analysis: Java 17+ and detekt-cli 1.23.x.
+- For Rust analysis: Rust/Cargo 1.85+ with matching Clippy and the project's targets, linkers and native build prerequisites. No Node.js or Java is needed for Rust.
 
-To build from source: .NET SDK 10.0.100 or newer in the 10.0 feature bands (`global.json` uses `rollForward: latestFeature`), npm, and a JDK 17+ for the Kotlin worker jar.
+To build from source: .NET SDK 10.0.100 or newer in the 10.0 feature bands (`global.json` uses `rollForward: latestFeature`), npm, a JDK 17+, and Rust 1.100.1 with Clippy (the pinned native-helper producer toolchain).
 
-For full C# evaluation of a repository you also need what that repository's projects need to load: a .NET SDK able to evaluate them, their reference/targeting packs (for example `FrameworkReference` packs and `netstandard` references) and restored NuGet packages. Evaluation never restores or builds; missing pieces make the affected checks `incomplete` with `MISSING_DEPENDENCY` or `PROJECT_LOAD_FAILED`.
+For full C# evaluation you also need the project's SDK, reference/targeting packs and restored NuGet packages. C# evaluation never restores or builds; missing pieces make affected checks `incomplete`. Rust compilation is described below.
 
 ### Kotlin prerequisites
 
@@ -61,6 +63,16 @@ CodeShield does not bundle detekt or the Kotlin compiler. The Kotlin worker runs
 - **Analysis is static.** Gradle builds are read, never run: no Gradle, daemon, plugin or build logic executes, and nothing is downloaded. Your `detekt.yml` and Gradle `detekt { }` settings do not affect the score.
 - **Worker location.** `CODESHIELD_KOTLIN_WORKER` overrides the location of the bundled worker jar.
 
+### Rust prerequisites and execution
+
+CodeShield bundles **only its native helper**, not rustc, Cargo, Clippy, rustup or project dependencies. Install the project's toolchain yourself, including Clippy (`rustup component add clippy`). Evaluation does not install toolchains or components.
+
+Rust runs compiler-backed `cargo clippy` with default features, the configured target platform and all target kinds (libraries, binaries, tests, examples and benches). Tests and applications are compiled, not executed. Cargo may download dependencies, and **build scripts and procedural macros execute with your permissions**. Analyze only repositories you would trust to build; temporary copies are not a security sandbox.
+
+Current and baseline compile in separate temporary copies containing admitted assets as well as source. Locks are preserved where possible, resolved only in the copies when necessary, and frozen between discovery passes. Compiler output stays outside the checkout. Physical inputs and stable derived fingerprints detect drift; an incomplete build never becomes a clean parser-only result. Structural metrics measure authored source, while Clippy uses expanded, type-checked code.
+
+`CODESHIELD_RUST_WORKER` overrides the helper executable; `CODESHIELD_CARGO` overrides Cargo. Exact helper, parser and toolchain versions appear in `analyzerVersions`. Missing prerequisites affect Rust only. See [`docs/rust-worker-protocol.md`](docs/rust-worker-protocol.md) for contexts, input tracking and limitations.
+
 ## Build from source
 
 ```powershell
@@ -71,11 +83,12 @@ Both the portable folder and the .NET tool are produced by the same payload targ
 
 - runs `npm ci` and `npm run build` in `worker/`, and installs production `node_modules` from the lockfile;
 - builds `kotlin-worker/dist/codeshield-kotlin-worker.jar` with the pinned Gradle wrapper. The jar contains only CodeShield code, and the wrapper downloads Gradle on first use;
+- builds/stages the host's native Rust helper with `Cargo.lock`, including dependency and Rust-library notices; universal packing requires all six matching-runner helper payloads;
 - stages `schemas/`, `agent-instructions/` and `release-manifest.json`.
 
 `setup` publishes to `artifacts/codeshield`; `dotnet pack` produces the tool package. The host finds `worker/dist/main.js` and the Kotlin worker jar next to itself. Override them with `CODESHIELD_TS_WORKER` and `CODESHIELD_NODE`, and with `CODESHIELD_KOTLIN_WORKER`, `CODESHIELD_JAVA` and `CODESHIELD_DETEKT`.
 
-`scripts/verify-install.ps1` packs, installs the tool into a temporary directory and runs the installed-tool tests from an unrelated working directory. The Kotlin installed-tool test needs Java and detekt-cli.
+`scripts/verify-install.ps1 -HostOnlyDevelopment` verifies a locally built development package. CI uses `-PackagePath` to install the exact aggregated universal package on every host. The five installed-tool tests need Java/detekt-cli and Rust/Clippy as well as Node.
 
 ## Contract artifacts
 
@@ -140,6 +153,8 @@ Cascading `.codeshield.json` files tune limits or exclude code from charging. Th
 
 ```powershell
 dotnet build CodeShield.slnx
+cargo test --manifest-path rust-worker/Cargo.toml --locked
+cargo build --manifest-path rust-worker/Cargo.toml --locked
 $env:CODESHIELD_DETEKT = scripts\fetch-detekt.ps1   # detekt-cli for the Kotlin tests (pinned SHA-256, downloaded outside the repository)
 dotnet test CodeShield.slnx          # unit + real-MCP integration tests (temporary Git fixture repos)
 cd worker; npm test
@@ -160,10 +175,11 @@ Unit tests fake Git. Integration tests create isolated temporary Git repositorie
 
 - Calibration is unreviewed: deterministic conformance fixtures verify the contract, they are not empirical calibration of the thresholds.
 - Method-metric findings are labelled `pre_existing`, `introduced` or `ambiguous` by matching units in the rename-mapped baseline file (Git's own rename detection; no custom rename heuristics). A unique match is `pre_existing`/`introduced` by metric comparison; an unmatched or duplicated identity is `ambiguous` and charged. Changed units are always charged.
-- Graph facts are kept per context: one per target framework for C# (`<project>|<tfm>`), one per owning tsconfig for TypeScript and a single `main` graph for Kotlin, built from main source-set project dependencies (findings name a Kotlin source context as `<build-script>|main` or `|test`). Cycle and boundary findings are charged once per affected context; disjoint contexts contribute only supporting edges. For main-sequence distance, afferent coupling counts distinct dependents across all contexts and efferent coupling counts the context's own dependencies.
+- Graph facts are kept per context: one per target framework for C# (`<project>|<tfm>`), one per owning tsconfig for TypeScript, a `main` graph for Kotlin, and one per workspace/platform for Rust (`<Cargo.toml>|rust:<platform>`). Rust production edges exclude development/build-only dependencies; compiler target/harness/cfg source contexts remain distinct. Equivalent source findings receive separate deductions per context. Cycle and boundary findings are charged once per affected context; disjoint contexts contribute only supporting edges. For main-sequence distance, afferent coupling counts distinct dependents across all contexts and efferent coupling counts the context's own dependencies.
 - External inputs are re-discovered after analysis (a second analysis pass), so an input that newly becomes resolvable yields `STALE_SNAPSHOT` with null score/pass and retained evidence. The cost is a second analysis pass per evaluation.
 - Duplication detection has no bucket cap (verified with 70 identical files).
-- The baseline is exported blob-by-blob from the commit (`export-ignore`/`export-subst` have no effect) and sealed read-only; evaluation never restores or builds. Projects must be restored beforehand, otherwise the result is `incomplete` with `MISSING_DEPENDENCY`. Real restored NuGet, `FrameworkReference` and `netstandard2.1` baselines are covered by integration tests (these tests need NuGet access or a warm cache for setup only). Only the net10.0 targeting pack and `netstandard2.1` reference pack were available on the development machine, so other frameworks were not exercised.
+- The baseline is exported blob-by-blob and sealed read-only. C# projects must already be restored. Rust builds a separate writable copy of that export; it never compiles in the sealed export or checkout.
+- Rust tracks compiler dependencies, declared build-script inputs and observed generated inputs, but cannot discover arbitrary undeclared filesystem, environment or network reads performed by arbitrary build logic. Ambiguous source ownership is incomplete rather than guessed. Cross-platform native payloads and installed execution are verified by CI, not inferred from a single development host.
 - JavaScript files are not scored. `.tsx/.mts/.cts` sources and `allowJs` configurations are covered by integration tests.
 - Kotlin limitations:
   - **Gradle reading.**

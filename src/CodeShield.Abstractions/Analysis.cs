@@ -36,6 +36,7 @@ public static class InputScopes
 {
     public const string Repository = "repository";
     public const string External = "external";
+    public const string Derived = "derived";
 }
 
 /// <summary>A file read during analysis; the hash is taken from the bytes that were analyzed.</summary>
@@ -46,7 +47,13 @@ public sealed record AnalysisRequest(
     IReadOnlyList<string> Files,
     IReadOnlyList<string> FocusFiles,
     IReadOnlyList<string> ChangedConfigFiles,
-    bool IsBaseline);
+    bool IsBaseline)
+{
+    public IReadOnlyList<string> SnapshotFiles { get; init; } = [];
+
+    public string? ScratchRoot { get; init; }
+    public string? WorkspaceRoot { get; init; }
+}
 
 /// <summary>Result of analyzing one snapshot for one language.</summary>
 public sealed record LanguageAnalysis(

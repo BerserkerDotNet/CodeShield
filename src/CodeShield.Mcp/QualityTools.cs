@@ -8,8 +8,8 @@ namespace CodeShield.Mcp;
 [McpServerToolType]
 public sealed class QualityTools(EvaluationService evaluation, RuleDetailsService details)
 {
-    [McpServerTool(Name = "evaluate_quality", Title = "Evaluate code quality", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Scores the C#, TypeScript and Kotlin changes in a Git workspace since a baseline revision against deterministic quality rules. Returns a score out of 100, pass/fail against the threshold, findings and analysis coverage.")]
+    [McpServerTool(Name = "evaluate_quality", Title = "Evaluate code quality", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true, UseStructuredContent = true)]
+    [Description("Scores C#, TypeScript, Kotlin and Rust changes against a Git baseline. Rust invokes Cargo/Clippy in temporary copies, may fetch dependencies, and executes trusted build scripts/procedural macros with user permissions. Returns score, findings and explicit coverage.")]
     public Task<EvaluationResponse> EvaluateQuality(
         [Description("Contract version; must be \"1\".")] string contractVersion,
         [Description("Absolute path of a directory inside the Git repository to evaluate.")] string workspace,

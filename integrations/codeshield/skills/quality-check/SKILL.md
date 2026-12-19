@@ -1,9 +1,11 @@
 ---
 name: quality-check
-description: Evaluate code changes with CodeShield (deterministic quality score for C#, TypeScript and Kotlin) before declaring work ready. Use when the user asks to check, score or verify code quality, or when finishing a coherent code change.
+description: Evaluate code changes with CodeShield (deterministic quality score for C#, TypeScript, Kotlin and Rust) before declaring work ready. Use when the user asks to check, score or verify code quality, or when finishing a coherent code change.
 ---
 
 # Code quality (CodeShield)
+
+Rust requires installed Rust/Cargo 1.85+ with Clippy. Evaluation may fetch Cargo dependencies and executes build scripts/procedural macros in temporary copies, with the user's permissions; only evaluate code trusted to build. It never installs toolchains or runs application/test binaries.
 
 When you finish a coherent change (not after every edit) and before you say the work is ready:
 

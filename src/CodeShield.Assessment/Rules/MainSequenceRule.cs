@@ -11,7 +11,7 @@ public sealed class MainSequenceRule : ContextRuleBase
 
     protected override ContextOutcome EvaluateContext(RuleInput input, ContextFacts context)
     {
-        var current = context.ModulePath is null ? null : Distance(context, ContextEdges.GraphKey(context.ContextId), input.Current.Graph);
+        var current = context.ModulePath is null ? null : Distance(context, context.GraphContextId ?? ContextEdges.GraphKey(context.ContextId), input.Current.Graph);
         if (current is null)
         {
             return ContextOutcome.None;
@@ -48,7 +48,8 @@ public sealed class MainSequenceRule : ContextRuleBase
     {
         var baseline = BaselineOf(input, context);
         var modulePath = context.ModulePath is null ? null : input.Map.BaselinePathOf(context.ModulePath);
-        return baseline is null || modulePath is null ? null : Distance(baseline with { ModulePath = modulePath }, ContextEdges.BaselineId(input.Map, ContextEdges.GraphKey(context.ContextId)), input.Baseline.Graph);
+        return baseline is null || modulePath is null ? null : Distance(baseline with { ModulePath = modulePath },
+            baseline.GraphContextId ?? ContextEdges.BaselineId(input.Map, ContextEdges.GraphKey(context.ContextId)), input.Baseline.Graph);
     }
 
     private static Measure? Distance(ContextFacts context, string contextId, ModuleGraphFacts graph)

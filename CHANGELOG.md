@@ -11,6 +11,8 @@ Nothing has been released yet. The work below is the first set of capabilities i
 
 ### Added
 
+- Compiler-backed Rust support: a bundled native helper, user-provided Rust/Cargo/Clippy, all applicable structural metrics and twelve selected Clippy checks. Cargo builds isolated current/baseline copies with frozen resolution and tracked inputs; build scripts/procedural macros execute, but applications/tests do not. Universal packages aggregate all six supported native platforms, without bundling the Rust toolchain.
+
 - Local MCP server (stdio) exposing `evaluate_quality` and `get_rule_details`: deterministic scoring of Git-scoped C# (Roslyn) and TypeScript (bundled Node worker) changes against a baseline.
 - Kotlin support for Android, Kotlin Multiplatform and JVM backend Gradle builds:
   - A bundled JVM worker runs on the user's Java 17+ and parses with the user's detekt-cli 1.23.x.

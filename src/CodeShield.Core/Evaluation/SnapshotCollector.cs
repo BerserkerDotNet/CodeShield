@@ -11,7 +11,8 @@ public sealed class SnapshotCollector(JobPlanner planner, SupportedFiles support
     {
         /// <summary>Repository inputs of the current tree plus every external input either snapshot read, except the transient baseline export itself.</summary>
         public IEnumerable<InputRecord> Discovered => Current.Inputs
-            .Concat(Baseline.Inputs.Where(input => input.Scope == InputScopes.External && !IsUnder(input.Path, BaselineRoot)));
+            .Concat(Baseline.Inputs.Where(input => input.Scope == InputScopes.Derived
+                || (input.Scope == InputScopes.External && !IsUnder(input.Path, BaselineRoot))));
 
         private static bool IsUnder(string path, string root) =>
             path.Replace('\\', '/').StartsWith(Path.GetFullPath(root).Replace('\\', '/').TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
@@ -22,9 +23,10 @@ public sealed class SnapshotCollector(JobPlanner planner, SupportedFiles support
         var changedInputs = HashChangedFiles(scope);
         using var baselineSnapshot = await materializer
             .MaterializeAsync(scope.Root, scope.BaselineCommit, scope.BaselinePaths, cancellationToken).ConfigureAwait(false);
-        var first = await PassAsync(scope, baselineSnapshot.Path, cancellationToken).ConfigureAwait(false);
+        using var scratch = new AnalysisScratch();
+        var first = await PassAsync(scope, baselineSnapshot.Path, scratch.Path, cancellationToken).ConfigureAwait(false);
         var tokens = await TokenizeAsync(scope, cancellationToken).ConfigureAwait(false);
-        var second = await PassAsync(scope, baselineSnapshot.Path, cancellationToken).ConfigureAwait(false);
+        var second = await PassAsync(scope, baselineSnapshot.Path, scratch.Path, cancellationToken).ConfigureAwait(false);
         var (architecture, architectureInput) = ArchitectureConfigLoader.Load(scope.Root);
         IEnumerable<InputRecord> inputs = [.. changedInputs.Inputs, .. first.Discovered, .. tokens.Inputs];
         return new AnalysisBundle(first.Current, first.Baseline, tokens.Files, tokens.Failures, architecture,
@@ -32,12 +34,16 @@ public sealed class SnapshotCollector(JobPlanner planner, SupportedFiles support
             SnapshotInventory.Differs(first.Discovered, second.Discovered), changedInputs.Unreadable);
     }
 
-    private async Task<Pass> PassAsync(ChangeScope scope, string baselineRoot, CancellationToken cancellationToken)
+    private async Task<Pass> PassAsync(ChangeScope scope, string baselineRoot, string scratch, CancellationToken cancellationToken)
     {
-        var currentTask = AnalysisRunner.RunAsync(planner.PlanCurrent(scope), cancellationToken);
-        var baselineTask = AnalysisRunner.RunAsync(planner.PlanBaseline(scope, baselineRoot), cancellationToken);
-        return new Pass(await currentTask.ConfigureAwait(false), await baselineTask.ConfigureAwait(false), baselineRoot);
+        var currentTask = AnalysisRunner.RunAsync(WithScratch(planner.PlanCurrent(scope), scratch, "current"), cancellationToken);
+        var baselineTask = AnalysisRunner.RunAsync(WithScratch(planner.PlanBaseline(scope, baselineRoot), scratch, "baseline"), cancellationToken);
+        var snapshots = await Task.WhenAll(currentTask, baselineTask).ConfigureAwait(false);
+        return new Pass(snapshots[0], snapshots[1], baselineRoot);
     }
+
+    private static IReadOnlyList<AnalysisJob> WithScratch(IReadOnlyList<AnalysisJob> jobs, string root, string snapshot) =>
+        [.. jobs.Select(job => job with { ScratchRoot = Path.Combine(root, snapshot, Hashing.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(job.Analyzer.Language))) })];
 
     private static InputHasher.Result HashChangedFiles(ChangeScope scope) =>
         InputHasher.HashAll(scope.Root, scope.Map.Changes.Where(change => change.Kind != Git.ChangeKind.Deleted).Select(change => change.Path));
